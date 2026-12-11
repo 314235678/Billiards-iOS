@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
+<title>8号球 · 3D台球</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div id="topbar">
+  <div class="chips">
+    <div class="chip" id="chip0">
+      <div class="nm">你</div>
+      <div class="grp" id="grp0">等待分组</div>
+      <div class="balls" id="balls0"></div>
+    </div>
+    <div class="chip" id="chip1">
+      <div class="nm">电脑</div>
+      <div class="grp" id="grp1">等待分组</div>
+      <div class="balls" id="balls1"></div>
+    </div>
+  </div>
+  <div class="tools">
+    <button class="tb" id="btnView">视角 · 全景</button>
+    <button class="tb" id="btnAssist">辅助 · 完整</button>
+    <button class="tb" id="btnMenu">菜单</button>
+  </div>
+</div>
+
+<div id="turnbar"></div>
+
+<div id="spinpad">
+  <div class="ring" id="spinRing"><div id="spinDot"></div></div>
+  <div class="lbl">杆法</div>
+</div>
+
+<div id="powerbar">
+  <div class="track" id="powerTrack"><div class="fill" id="powerFill"></div></div>
+  <div class="pwr" id="powerTxt">0%</div>
+</div>
+
+<div id="toast"></div>
+<div id="hint">左右拖动瞄准 · 向下拉杆蓄力 · 松手击球</div>
+<div id="placingTip">点球台任意位置放白球</div>
+
+<!-- 开始界面 -->
+<div id="start" class="overlay show">
+  <div class="panel">
+    <div class="title">8 号球 · <span>3D 台球</span></div>
+    <div class="sub">真物理引擎 · 3D 视角 · 高低杆与加塞 · 完全离线单机</div>
+
+    <div class="big">
+      <button class="pri" id="btnMatch">
+        <b>8 球对打</b><em>和电脑一局定胜负</em>
+      </button>
+      <button id="btnPractice">
+        <b>自由练习</b><em>不限杆数，随便进球</em>
+      </button>
+    </div>
+
+    <div class="row" style="margin-top:14px">
+      <div class="k">电脑难度</div>
+      <div class="seg" id="segLevel">
+        <button data-v="easy">简单</button>
+        <button data-v="normal" class="on">普通</button>
+        <button data-v="hard">困难</button>
+      </div>
+    </div>
+    <div class="row">
+      <div class="k">辅助线</div>
+      <div class="seg" id="segAssist">
+        <button data-v="0">关闭</button>
+        <button data-v="1">基础</button>
+        <button data-v="2" class="on">完整</button>
+      </div>
+    </div>
+
+    <div class="credit">
+      物理模型参考公开文献自研实现（Han 2005 球动力学、Alciatore 碰撞冲量、Mathavan 2010 库边）；
+      渲染基于 three.js。v1.0.0
+    </div>
+  </div>
+</div>
+
+<!-- 菜单 -->
+<div id="menu" class="overlay">
+  <div class="panel">
+    <div class="title" style="font-size:21px">暂停 / 设置</div>
+
+    <div class="row">
+      <div class="k">当前模式</div>
+      <div class="seg" id="segMode">
+        <button data-v="match">8 球对打</button>
+        <button data-v="practice">自由练习</button>
+      </div>
+    </div>
+    <div class="row">
+      <div class="k">重新开局</div>
+      <div class="seg"><button id="btnRestart">重新摆球</button></div>
+    </div>
+    <div class="row">
+      <div class="k">电脑难度</div>
+      <div class="seg" id="segLevel2">
+        <button data-v="easy">简单</button>
+        <button data-v="normal" class="on">普通</button>
+        <button data-v="hard">困难</button>
+      </div>
+    </div>
+    <div class="row">
+      <div class="k">辅助线</div>
+      <div class="seg" id="segAssist2">
+        <button data-v="0">关闭</button>
+        <button data-v="1">基础</button>
+        <button data-v="2" class="on">完整</button>
+      </div>
+    </div>
+    <div class="row">
+      <div class="k">音效</div>
+      <div class="seg" id="segSound">
+        <button data-v="1" class="on">开</button>
+        <button data-v="0">关</button>
+      </div>
+    </div>
+
+    <div class="help">
+      <b>怎么打</b>　左右拖动屏幕转动瞄准方向；按住屏幕向下拉球杆蓄力，松手击球。
+      左下角白球盘拖动圆点决定打点位置：<b>上=高杆（跟进）</b>、<b>下=低杆（缩杆）</b>、
+      <b>左右=加塞</b>。右下角力度条也可以直接拖。<br>
+      双指拖动可转视角，双指捏合缩放。
+      <hr>
+      <b>规则</b>　开球后第一颗合法进球决定你的球组（1-7 全色 / 9-15 花色），
+      把自己那组全打进后再打 8 号球即获胜。白球落袋、空杆、先碰对方球都算犯规，
+      对手获得自由球（可任意摆放白球）。
+    </div>
+
+    <div class="credit">
+      开源参考：three.js (MIT)、jaks6/WebGL-Billiards、jzitelli/poolvr、pxlmvr/three-pool 等 3D 台球项目的公开思路；
+      本项目物理与渲染代码为独立实现。
+    </div>
+
+    <button class="close" id="btnResume">继续游戏</button>
+  </div>
+</div>
+
+<div id="rotate">
+  <div class="ico">📱</div>
+  <div>请横屏使用，体验更好</div>
+</div>
+
+<script>
+/* 运行期错误直接显示出来，避免「白屏不知道原因」 */
+window.addEventListener('error', function (ev) {
+  var d = document.getElementById('errbox');
+  if (!d) {
+    d = document.createElement('div');
+    d.id = 'errbox';
+    d.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:99;background:rgba(120,20,20,.92);' +
+      'color:#fff;font:11px/1.5 monospace;padding:8px 10px;border-radius:8px;white-space:pre-wrap;max-height:40vh;overflow:auto';
+    document.body.appendChild(d);
+  }
+  d.textContent = '脚本错误: ' + (ev.message || ev.error) + '  @' + (ev.filename || '');
+}, true);
+</script>
+
+<script src="three.min.js"></script>
+<script src="physics.js"></script>
+<script src="predict.js"></script>
+<script src="game.js"></script>
+<script src="ai.js"></script>
+<script src="audio.js"></script>
+<script src="scene.js"></script>
+<script src="ui.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

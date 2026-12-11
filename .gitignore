@@ -1,0 +1,17 @@
+node_modules/
+shots/
+shots2/
+www/_*.html
+_dbg*.html
+_play.html
+_aim.html
+_close.html
+_shoot.html
+_*.js
+*.png
+!ios/Billiards/Assets.xcassets/**/*.png
+ios/build/
+ios/Payload/
+ios/*.ipa
+ios/Billiards.xcodeproj/
+test/
