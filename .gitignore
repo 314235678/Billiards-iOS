@@ -15,3 +15,7 @@ ios/Payload/
 ios/*.ipa
 ios/Billiards.xcodeproj/
 test/
+build.log
+rj.json
+.build_run
+Billiards-artifact.zip
