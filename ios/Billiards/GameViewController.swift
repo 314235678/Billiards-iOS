@@ -60,12 +60,7 @@ final class GameViewController: UIViewController, WKNavigationDelegate {
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.scrollView.pinchGestureRecognizer?.isEnabled = false
         webView.allowsLinkPreview = false
-        if #available(iOS 16.0, *) {
-            webView.isInspectable = false
-        }
-        if #available(iOS 15.0, *) {
-            webView.scrollView.contentInsetAdjustmentBehavior = .never
-        }
+        // 注：isInspectable 需要 iOS 16.4+，这里不用（发布版也不需要远程调试）
 
         view.addSubview(webView)
         NSLayoutConstraint.activate([
