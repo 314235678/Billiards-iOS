@@ -78,7 +78,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--token', required=True)
     ap.add_argument('--repo', default='Billiards-iOS')
-    ap.add_argument('--private', action='store_true', default=True)
+    ap.add_argument('--public', action='store_true', default=True,
+                    help='免费账号的私有仓库不能用 macOS 运行器，默认建成公开仓库')
     ap.add_argument('--proxy', default='http://127.0.0.1:7897')
     args = ap.parse_args()
 
@@ -95,7 +96,7 @@ def main():
 
     print('[2/6] 创建仓库（已存在则跳过）')
     code, repo = api(opener, auth, '/user/repos', 'POST',
-                     {'name': args.repo, 'private': bool(args.private),
+                     {'name': args.repo, 'private': not bool(args.public),
                       'description': '8 号球 · 3D 台球（iOS 单机版）',
                       'auto_init': False}, token=token)
     if code not in (200, 201):

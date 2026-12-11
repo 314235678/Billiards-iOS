@@ -11,7 +11,10 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-14
+    # 注意：macos-14 现在被映射到 arm64 运行器，免费账号不可用（会直接 cancelled，
+    # 报 "The configuration 'macos-14-arm64-us-default' is not supported"）。
+    # macos-latest / macos-15-intel 均可用。
+    runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - name: Checkout
