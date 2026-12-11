@@ -152,4 +152,45 @@ git add -A && git commit -m "..." && git push
 
 ---
 
+## 七、怎么给助手一个 GitHub PAT（用于自动出 IPA）
+
+GitHub 没有「免令牌」的推送方式，必须用一个**个人访问令牌（PAT）**代替密码。
+
+### 1. 生成令牌（30 秒）
+
+1. 浏览器打开 `https://github.com/settings/tokens`
+2. 切到 **Tokens (classic)** → 点 **Generate new token (classic)**
+   （别用 Fine-grained：它默认没有「创建仓库」的权限）
+3. 填写三项：
+   - Note：`workbuddy-8ball`
+   - Expiration：`7 days`（用完就过期，最省心）
+   - Scopes：勾 `repo`（整个大类）和 `workflow`
+4. 拉到底点 **Generate token**，复制出来的 `ghp_` 开头的 40 位字符串（只显示这一次）
+
+### 2. 两种给法
+
+**A. 令牌不出本机（推荐）** —— 自己跑一键脚本：
+
+```bash
+cd E:/workbuddy/2026-12-11-16-59-28/billiards
+python tools/ci.py --token ghp_你的令牌
+```
+
+脚本自动：建私有仓库 → 推送 → 等 Actions 编译 → 把 `Billiards.ipa` 下到项目根目录。
+
+**B. 直接发给助手** —— 对话里把令牌发过来，我跑同一套流程，跑完把 `.ipa` 交给你。
+建议过期时间设 7 天，拿到包后去 `https://github.com/settings/tokens` 点 **Delete** 撤销即可。
+
+### 3. 手动路线（不想给令牌、也不想跑脚本）
+
+```bash
+git remote add origin https://github.com/<你的账号>/Billiards-iOS.git
+git push -u origin main
+```
+
+推上去后 Actions 自动编译，在仓库 **Actions → Build Unsigned IPA → 最新一次 run → Artifacts**
+下载 `Billiards-unsigned-ipa.zip`，解压得到 `Billiards.ipa`，用 AltStore / Sideloadly / esign 自签安装。
+
+---
+
 版本：v1.0.0
