@@ -134,7 +134,7 @@ html, body {
 .overlay {
   position: fixed; inset: 0; z-index: 20;
   display: flex; align-items: center; justify-content: center;
-  background: radial-gradient(circle at 50% 30%, rgba(8,11,14,.72), rgba(4,6,8,.94));
+  background: radial-gradient(circle at 50% 34%, rgba(8,11,14,.52), rgba(4,6,8,.88));
   backdrop-filter: blur(6px);
   opacity: 0; pointer-events: none; transition: opacity .28s;
 }

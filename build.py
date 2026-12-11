@@ -56,7 +56,9 @@ def main():
     print('OK  %s  (%.1f KB)' % (OUT, size))
 
     # 顺带把独立资源也复制一份，便于本地 HTTP 调试
-    for name in ORDER + ['style.css', 'index.html']:
+    # 注意：绝对不能把 src/index.html 复制过去 —— 那会覆盖掉上面刚写好的
+    # 单文件成品，导致交付物变成「需要一堆外部 js」的版本。
+    for name in ORDER + ['style.css']:
         shutil.copyfile(os.path.join(SRC, name), os.path.join(OUT_DIR, name))
 
 

@@ -532,7 +532,7 @@
         cam.azim = 0; cam.elev = 1.562; cam.fov = 36;
         cam.dist = fitFor(cam.elev, cam.azim);
       } else if (mode === 'aim') {
-        cam.dist = 1.12; cam.elev = 0.42; cam.fov = 44;
+        cam.dist = 1.15; cam.elev = 0.42; cam.fov = 46;
       } else if (mode === 'free') {
         cam.dist = fitFor(cam.elev, cam.azim);
       }
@@ -548,18 +548,20 @@
         cam.desPos.copy(sphericalFrom(cam.dist, cam.azim, cam.elev));
         if (cam.desPos.z > 0) cam.desPos.z = 0.001;
       } else if (cam.mode === 'aim' && cueBall) {
+        // 「过肩」视角：球杆后上方看过去。视线目标点会被夹在台面内，
+        // 否则朝台外瞄准时画面大半都是黑屋子。
         var ax = dirX || 1, az = dirZ || 0;
-        var back = cam.dist;               // 相机到母球的距离
+        var back = cam.dist;
         cam.desPos.set(
           cueBall.x - ax * back,
-          R + 0.40,
+          R + 0.62,
           cueBall.z - az * back
         );
-        cam.desTarget.set(
-          cueBall.x + ax * 1.15,
-          0.03,
-          cueBall.z + az * 1.15
-        );
+        var tx = cueBall.x + ax * (back * 0.95);
+        var tz = cueBall.z + az * (back * 0.95);
+        tx = Math.max(-A + 0.12, Math.min(A - 0.12, tx));
+        tz = Math.max(-B + 0.12, Math.min(B - 0.12, tz));
+        cam.desTarget.set(tx, 0.02, tz);
       } else if (cam.mode === 'free') {
         cam.desTarget.set(0, 0.02, 0);
         cam.desPos.copy(sphericalFrom(cam.dist, cam.azim, cam.elev));
