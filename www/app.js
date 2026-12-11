@@ -95,6 +95,7 @@
   UI.init(game, view, audio, api);
   root.BL.app = api;
   root.BL.game = game;   // 调试/自动测试用
+  root.BL.view = view;
   root.BL.debug = { showOver: function (w) { showOver(w); }, hideOver: hideOver };
 
   /* ---------------- 工具 ---------------- */

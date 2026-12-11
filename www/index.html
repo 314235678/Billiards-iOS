@@ -987,8 +987,17 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     for (var b = 0; b < maxBounce; b++) {
       var hb = P.rayBalls(balls, startX, startZ, dx, dz, true);
       var hc = P.rayCushion(startX, startZ, dx, dz);
+      var hp = rayPocket(startX, startZ, dx, dz);
       var tBall = hb ? hb.t : Infinity;
       var tCush = hc ? hc.t : Infinity;
+      var tPock = hp ? hp.t : Infinity;
+
+      // 直接滚进袋口：线就画到袋口为止
+      if (hp && tPock < tBall && tPock < tCush && tPock > 0.05) {
+        cbPath.push([startX + dx * tPock, startZ + dz * tPock]);
+        potPocket = hp.pocket;
+        break;
+      }
 
       if (hb && tBall <= tCush) {
         /* ---- 撞到球 ---- */
@@ -1936,10 +1945,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   function woodTexture() {
     var c = canvas2d(512, 256), x = c.getContext('2d');
     var g = x.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0, '#33200f');
-    g.addColorStop(0.34, '#5a3319');
-    g.addColorStop(0.62, '#43240f');
-    g.addColorStop(1, '#1c0f07');
+    g.addColorStop(0, '#452a15');
+    g.addColorStop(0.34, '#6b3d1e');
+    g.addColorStop(0.62, '#51301a');
+    g.addColorStop(1, '#26140a');
     x.fillStyle = g; x.fillRect(0, 0, 512, 256);
     for (var i = 0; i < 200; i++) {
       x.strokeStyle = 'rgba(0,0,0,' + (0.04 + Math.random() * 0.12) + ')';
@@ -1955,6 +1964,35 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var t = new THREE.CanvasTexture(c);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
+  // 球杆：从杆头浅色枫木渐变到后把深色，中间一圈缠线
+  function cueTexture() {
+    var W = 64, H = 512;
+    var c = canvas2d(W, H), x = c.getContext('2d');
+    var g = x.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0.00, '#f0dcb8');
+    g.addColorStop(0.30, '#e2c496');
+    g.addColorStop(0.70, '#cfa971');
+    g.addColorStop(0.78, '#b98f57');
+    g.addColorStop(0.84, '#2c1b10');   // 缠线
+    g.addColorStop(0.90, '#2c1b10');
+    g.addColorStop(0.92, '#3d2415');
+    g.addColorStop(1.00, '#241207');
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+    for (var i = 0; i < 90; i++) {
+      x.strokeStyle = 'rgba(120,80,35,' + (0.04 + Math.random() * 0.10) + ')';
+      x.lineWidth = 0.4 + Math.random() * 1.1;
+      var y0 = Math.random() * H;
+      x.beginPath();
+      x.moveTo(0, y0);
+      x.bezierCurveTo(W * 0.3, y0 + (Math.random() - 0.5) * 5, W * 0.7, y0 + (Math.random() - 0.5) * 5, W, y0);
+      x.stroke();
+    }
+    var t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 8;
     return t;
   }
 
@@ -2052,7 +2090,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.22;
+    renderer.toneMappingExposure = 1.28;
 
     var scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0a0c0f);
@@ -2064,11 +2102,11 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     camera.lookAt(0, 0, 0);
 
     /* ---------- 灯光 ---------- */
-    var hemi = new THREE.HemisphereLight(0xfff0dc, 0x3a2f22, 0.70);
+    var hemi = new THREE.HemisphereLight(0xfff0dc, 0x40331f, 0.85);
     scene.add(hemi);
 
-    var key = new THREE.DirectionalLight(0xfff3dd, 2.4);
-    key.position.set(0.9, 3.2, 1.6);
+    var key = new THREE.DirectionalLight(0xfff3dd, 2.05);
+    key.position.set(0.85, 3.6, 1.15);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
     key.shadow.camera.left = -1.9;
@@ -2083,8 +2121,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
     // 台面上方三盏暖光灯（营造台球厅氛围）
     [-0.85, 0, 0.85].forEach(function (px) {
-      var s = new THREE.PointLight(0xffe0b0, 2.35, 3.4, 1.9);
-      s.position.set(px, 1.15, 0.1);
+      var s = new THREE.PointLight(0xffe0b0, 2.4, 4.4, 1.7);
+      s.position.set(px, 1.55, 0.05);
       scene.add(s);
     });
     var fill = new THREE.DirectionalLight(0xffe6c4, 0.30);
@@ -2093,24 +2131,56 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
     /* ---------- 台面 ---------- */
     var clothMat = new THREE.MeshStandardMaterial({
-      map: clothTexture(), roughness: 0.9, metalness: 0.0,
-      color: 0xffffff
+      map: clothTexture(), roughness: 0.985, metalness: 0.0,
+      color: 0xffffff, envMapIntensity: 0.22
     });
-    var cloth = new THREE.Mesh(new THREE.BoxGeometry(A * 2, 0.02, B * 2), clothMat);
-    cloth.position.set(0, -0.01, 0);
+    var clothEdgeMat = new THREE.MeshStandardMaterial({ color: 0x0a2c20, roughness: 0.95 });
+
+    // 台呢带 6 个真孔（否则袋口会被台呢盖住，漏斗就看不见了）。
+    // 关键：外框必须比台面大一圈（CLOTH_EXT），否则袋口圆孔会压在矩形边界上，
+    // earcut 三角化会把孔洞丢掉（踩过这个坑）。
+    var CLOTH_EXT = 0.135;
+    function clothShapeWithHoles(scale) {
+      var ex = CLOTH_EXT;
+      var sh = new THREE.Shape();
+      sh.moveTo(-A - ex, -B - ex);
+      sh.lineTo(A + ex, -B - ex);
+      sh.lineTo(A + ex, B + ex);
+      sh.lineTo(-A - ex, B + ex);
+      sh.lineTo(-A - ex, -B - ex);
+      P.POCKETS.forEach(function (p) {
+        var path = new THREE.Path();
+        path.absarc(p.x, p.z, p.r * scale, 0, Math.PI * 2, true);
+        sh.holes.push(path);
+      });
+      return sh;
+    }
+    function normalizeUV(geo, w, h) {
+      var pos = geo.attributes.position, uv = geo.attributes.uv;
+      for (var i = 0; i < pos.count; i++) {
+        uv.setXY(i, (pos.getX(i) + w / 2) / w, (pos.getY(i) + h / 2) / h);
+      }
+      uv.needsUpdate = true;
+    }
+
+    var clothGeo = new THREE.ExtrudeGeometry(clothShapeWithHoles(1.62), {
+      depth: 0.02, bevelEnabled: false, steps: 1, curveSegments: 8
+    });
+    normalizeUV(clothGeo, A * 2, B * 2);
+    var cloth = new THREE.Mesh(clothGeo, [clothMat, clothEdgeMat]);
+    cloth.rotation.x = -Math.PI / 2;
+    cloth.position.y = -0.02;
     cloth.receiveShadow = true;
     scene.add(cloth);
 
     // 台面下的石板
-    var slateMat = new THREE.MeshStandardMaterial({ color: 0x1a2a22, roughness: 0.95 });
-    var slate = new THREE.Mesh(new THREE.BoxGeometry(A * 2 + 0.28, 0.06, B * 2 + 0.28), slateMat);
-    slate.position.set(0, -0.045, 0);
-    slate.receiveShadow = true;
-    scene.add(slate);
+    // 石板（台呢下面的台床）随后面同一个「带孔形状」生成，否则会挡住袋口
+    var slateMat = new THREE.MeshStandardMaterial({ color: 0x16241d, roughness: 0.96 });
+    var slate = null;   // 等 clothShapeWithHoles 定义后再建（见下）
 
     /* ---------- 库边 + 木框 ---------- */
-    var woodMat = new THREE.MeshStandardMaterial({ map: woodTexture(), roughness: 0.42, metalness: 0.05 });
-    var cushMat = new THREE.MeshStandardMaterial({ color: 0x11503a, roughness: 0.94 });
+    var woodMat = new THREE.MeshStandardMaterial({ map: woodTexture(), roughness: 0.38, metalness: 0.12 });
+    var cushMat = new THREE.MeshStandardMaterial({ color: 0x0f4b36, roughness: 0.95, metalness: 0.0 });
 
     function addBox(w, h, d, x, y, z, mat, shadow) {
       var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -2120,62 +2190,193 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       return m;
     }
 
+    // 库边横截面：真台子的「鼻子」形状 —— 鼻尖在最外，上下都往回收
+    // 坐标系：u = 从鼻尖往外的距离，v = 高度
+    var cushShape = new THREE.Shape();
+    cushShape.moveTo(0.0000, 0.0255);   // 鼻尖
+    cushShape.lineTo(0.0130, 0.0000);   // 下沿后退
+    cushShape.lineTo(0.0130, 0.0420);   // 上沿
+    cushShape.lineTo(0.0022, 0.0420);
+    cushShape.lineTo(0.0000, 0.0255);
+
+    var cushGeoCache = {};
+    function cushionGeo(len) {
+      var key = len.toFixed(4);
+      if (cushGeoCache[key]) return cushGeoCache[key];
+      var g = new THREE.ExtrudeGeometry(cushShape, {
+        depth: len, bevelEnabled: false, steps: 1, curveSegments: 1
+      });
+      cushGeoCache[key] = g;
+      return g;
+    }
+
+    P.CUSHIONS.forEach(function (c) {
+      var len = c.to - c.from;
+      var mesh = new THREE.Mesh(cushionGeo(len), cushMat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      if (c.axis === 'z') {
+        mesh.rotation.y = c.side > 0 ? -Math.PI / 2 : Math.PI / 2;
+        mesh.position.set(c.side > 0 ? c.to : c.from, 0, c.side > 0 ? B : -B);
+      } else {
+        mesh.rotation.y = c.side > 0 ? 0 : Math.PI;
+        mesh.position.set(c.side > 0 ? A : -A, 0, c.side > 0 ? c.from : c.to);
+      }
+      scene.add(mesh);
+
+      // 木框（库边外侧）
+      var off = 0.0132;
+      if (c.axis === 'z') {
+        addBox(len, RAIL_H, RAIL_W, (c.from + c.to) / 2, RAIL_H / 2 - 0.002,
+          c.side > 0 ? B + off + RAIL_W / 2 : -B - off - RAIL_W / 2, woodMat);
+      } else {
+        addBox(RAIL_W, RAIL_H, len, c.side > 0 ? A + off + RAIL_W / 2 : -A - off - RAIL_W / 2,
+          RAIL_H / 2 - 0.002, (c.from + c.to) / 2, woodMat);
+      }
+    });
+
+    // 木框顶面压条：必须跟着库边分段，否则会盖住袋口（袋口会被压条封掉一半）
+    var capMat = woodMat.clone();
+    capMat.color.setHex(0xb59b85);        // 顶面正对灯光会发白，压暗一点
+    capMat.roughness = 0.42;
+    var capW = 0.008;
     P.CUSHIONS.forEach(function (c) {
       var len = c.to - c.from;
       var mid = (c.from + c.to) / 2;
       if (c.axis === 'z') {
-        // 橡胶库（向内伸 1cm，球心贴在 B-R）
-        addBox(len, RAIL_H, 0.016, mid, RAIL_H / 2, c.side > 0 ? B - 0.008 : -B + 0.008, cushMat);
-        // 木框
-        addBox(len, RAIL_H, RAIL_W, mid, RAIL_H / 2 - 0.004, c.side > 0 ? B + 0.012 + RAIL_W / 2 : -B - 0.012 - RAIL_W / 2, woodMat);
+        addBox(len, 0.010, RAIL_W + capW, mid, RAIL_H + 0.002,
+          c.side > 0 ? B + 0.0132 + RAIL_W / 2 : -B - 0.0132 - RAIL_W / 2, capMat);
       } else {
-        addBox(0.016, RAIL_H, len, c.side > 0 ? A - 0.008 : -A + 0.008, RAIL_H / 2, mid, cushMat);
-        addBox(RAIL_W, RAIL_H, len, c.side > 0 ? A + 0.012 + RAIL_W / 2 : -A - 0.012 - RAIL_W / 2, RAIL_H / 2 - 0.004, mid, woodMat);
+        addBox(RAIL_W + capW, 0.010, len,
+          c.side > 0 ? A + 0.0132 + RAIL_W / 2 : -A - 0.0132 - RAIL_W / 2,
+          RAIL_H + 0.002, mid, capMat);
       }
     });
 
+    // 库边上的象牙「瞄点」（菱形），台球桌最标志性的细节
+    var sightMat = new THREE.MeshStandardMaterial({
+      color: 0xf3ead6, roughness: 0.35, metalness: 0.05,
+      emissive: 0x2a2418, emissiveIntensity: 0.5
+    });
+    var sightGeo = new THREE.PlaneGeometry(0.0092, 0.0092);
+    var sightY = RAIL_H + 0.0072;
+    [-0.875, -0.625, -0.375, -0.125, 0.125, 0.375, 0.625, 0.875].forEach(function (f) {
+      [1, -1].forEach(function (sz) {
+        var m = new THREE.Mesh(sightGeo, sightMat);
+        m.rotation.x = -Math.PI / 2;
+        m.rotation.z = Math.PI / 4;
+        m.position.set(A * f, sightY, sz * (B + 0.0132 + RAIL_W / 2));
+        scene.add(m);
+      });
+    });
+    [-0.5, 0, 0.5].forEach(function (f) {
+      [1, -1].forEach(function (sx) {
+        var m = new THREE.Mesh(sightGeo, sightMat);
+        m.rotation.x = -Math.PI / 2;
+        m.rotation.z = Math.PI / 4;
+        m.position.set(sx * (A + 0.0132 + RAIL_W / 2), sightY, B * f);
+        scene.add(m);
+      });
+    });
+
     // 台身侧板（把台面包起来，避免看到「悬浮的板」）
-    addBox(A * 2 + (RAIL_W + 0.012) * 2, APRON_H, 0.09,
-      0, -APRON_H / 2 - 0.01, B + 0.012 + RAIL_W + 0.045, woodMat);
-    addBox(A * 2 + (RAIL_W + 0.012) * 2, APRON_H, 0.09,
-      0, -APRON_H / 2 - 0.01, -(B + 0.012 + RAIL_W + 0.045), woodMat);
-    addBox(0.09, APRON_H, B * 2 + 0.09,
-      A + 0.012 + RAIL_W + 0.045, -APRON_H / 2 - 0.01, 0, woodMat);
-    addBox(0.09, APRON_H, B * 2 + 0.09,
-      -(A + 0.012 + RAIL_W + 0.045), -APRON_H / 2 - 0.01, 0, woodMat);
+    var apronW = 0.088;
+    addBox(A * 2 + (RAIL_W + 0.0132) * 2 + 0.01, APRON_H, apronW,
+      0, -APRON_H / 2 - 0.008, B + 0.0132 + RAIL_W + apronW / 2 - 0.004, woodMat);
+    addBox(A * 2 + (RAIL_W + 0.0132) * 2 + 0.01, APRON_H, apronW,
+      0, -APRON_H / 2 - 0.008, -(B + 0.0132 + RAIL_W + apronW / 2 - 0.004), woodMat);
+    addBox(apronW, APRON_H, B * 2 + 0.02,
+      A + 0.0132 + RAIL_W + apronW / 2 - 0.004, -APRON_H / 2 - 0.008, 0, woodMat);
+    addBox(apronW, APRON_H, B * 2 + 0.02,
+      -(A + 0.0132 + RAIL_W + apronW / 2 - 0.004), -APRON_H / 2 - 0.008, 0, woodMat);
 
     /* ---------- 袋口 ---------- */
-    // 洞：贴在台呢表面的一层深色圆盘，中间更黑，边缘略浅 —— 低成本但很像「洞」
-    var holeTexCanvas = canvas2d(128, 128);
-    (function () {
-      var x = holeTexCanvas.getContext('2d');
-      var g = x.createRadialGradient(64, 64, 4, 64, 64, 64);
-      g.addColorStop(0, '#020304');
-      g.addColorStop(0.55, '#05080b');
-      g.addColorStop(0.86, '#0b1116');
-      g.addColorStop(1, '#16202a');
-      x.fillStyle = g; x.fillRect(0, 0, 128, 128);
-    })();
-    var holeTex = new THREE.CanvasTexture(holeTexCanvas);
-    holeTex.colorSpace = THREE.SRGBColorSpace;
-    var holeMat = new THREE.MeshStandardMaterial({
-      map: holeTex, color: 0xffffff, roughness: 0.95, metalness: 0.0
+    var leatherMat = new THREE.MeshStandardMaterial({ color: 0x1a1108, roughness: 0.82, metalness: 0.15 });
+    var funnelMat = new THREE.MeshStandardMaterial({
+      color: 0x0b0f13, roughness: 0.9, metalness: 0.2, side: THREE.BackSide
     });
-    var ringMat = new THREE.MeshStandardMaterial({ color: 0x2a1a11, roughness: 0.42, metalness: 0.3 });
+
+    // 台呢上的暗角：靠库边和袋口自然变暗，画面立刻「沉」下去
+    var aoCanvas = canvas2d(512, 256);
+    (function () {
+      var x = aoCanvas.getContext('2d');
+      x.clearRect(0, 0, 512, 256);
+      var band = 46;
+      function edge(x0, y0, x1, y1) {
+        var g = x.createLinearGradient(x0, y0, x1, y1);
+        g.addColorStop(0, 'rgba(0,0,0,0.42)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        x.fillStyle = g;
+        x.fillRect(0, 0, 512, 256);
+      }
+      edge(0, 0, 0, band);
+      edge(0, 256, 0, 256 - band);
+      edge(0, 0, band * 1.4, 0);
+      edge(512, 0, 512 - band * 1.4, 0);
+      // 袋口周围的阴影
+      [[0, 0], [0, 256], [512, 0], [512, 256], [256, 0], [256, 256]].forEach(function (q) {
+        var g = x.createRadialGradient(q[0], q[1], 2, q[0], q[1], 46);
+        g.addColorStop(0, 'rgba(0,0,0,0.55)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        x.fillStyle = g;
+        x.fillRect(q[0] - 60, q[1] - 60, 120, 120);
+      });
+    })();
+    var aoTex = new THREE.CanvasTexture(aoCanvas);
+    aoTex.colorSpace = THREE.SRGBColorSpace;
+    // 台床（带孔，深度 0.06，藏在台呢下面）
+    var slateGeo = new THREE.ExtrudeGeometry(clothShapeWithHoles(1.62), {
+      depth: 0.06, bevelEnabled: false, steps: 1, curveSegments: 8
+    });
+    slate = new THREE.Mesh(slateGeo, slateMat);
+    slate.rotation.x = -Math.PI / 2;
+    slate.position.y = -0.11;
+    slate.receiveShadow = true;
+    scene.add(slate);
+
+    var aoGeo = new THREE.ShapeGeometry(clothShapeWithHoles(1.62), 8);
+    normalizeUV(aoGeo, A * 2, B * 2);
+    var aoPlane = new THREE.Mesh(
+      aoGeo,
+      new THREE.MeshBasicMaterial({ map: aoTex, transparent: true, opacity: 0.95, depthWrite: false })
+    );
+    aoPlane.rotation.x = -Math.PI / 2;
+    aoPlane.position.y = 0.0013;
+    scene.add(aoPlane);
+
     P.POCKETS.forEach(function (p) {
-      var hole = new THREE.Mesh(new THREE.CircleGeometry(p.r * 1.62, 30), holeMat);
-      hole.rotation.x = -Math.PI / 2;
-      hole.position.set(p.x, 0.0016, p.z);
-      hole.receiveShadow = true;
-      scene.add(hole);
-      var ring = new THREE.Mesh(new THREE.TorusGeometry(p.r * 1.55, 0.006, 8, 36), ringMat);
-      ring.rotation.x = Math.PI / 2;
-      ring.position.set(p.x, 0.003, p.z);
-      scene.add(ring);
-      // 袋底（球落袋后看到的一点点深度）
-      var deep = new THREE.Mesh(new THREE.CylinderGeometry(p.r * 1.5, p.r * 1.2, 0.16, 20), new THREE.MeshBasicMaterial({ color: 0x000000 }));
-      deep.position.set(p.x, -0.082, p.z);
-      scene.add(deep);
+      var R0 = p.r * 1.52;
+      // 漏斗内壁（从袋口往下收），背面上色所以从上往下能看到内壁
+      var funnel = new THREE.Mesh(
+        new THREE.CylinderGeometry(R0, p.r * 0.52, 0.14, 28, 1, true),
+        funnelMat
+      );
+      funnel.position.set(p.x, -0.069, p.z);
+      scene.add(funnel);
+
+      // 袋底
+      var bottom = new THREE.Mesh(
+        new THREE.CircleGeometry(p.r * 0.52, 18),
+        new THREE.MeshBasicMaterial({ color: 0x000000 })
+      );
+      bottom.rotation.x = -Math.PI / 2;
+      bottom.position.set(p.x, -0.138, p.z);
+      scene.add(bottom);
+
+      // 袋口皮革护圈
+      var rim = new THREE.Mesh(new THREE.TorusGeometry(R0, 0.0078, 10, 40), leatherMat);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.set(p.x, 0.003, p.z);
+      rim.castShadow = false;
+      scene.add(rim);
+
+      // 漏斗外的一圈薄铁圈，让袋口看起来是「嵌进台面」的
+      var lip = new THREE.Mesh(new THREE.TorusGeometry(R0 * 1.01, 0.0022, 6, 36), new THREE.MeshStandardMaterial({
+        color: 0x6b5a3e, roughness: 0.35, metalness: 0.75
+      }));
+      lip.rotation.x = Math.PI / 2;
+      lip.position.set(p.x, 0.0086, p.z);
+      scene.add(lip);
     });
 
     /* ---------- 桌腿 + 地面 ---------- */
@@ -2250,18 +2451,18 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
     /* ---------- 球杆 ---------- */
     var cueGroup = new THREE.Group();
-    var shaftMat = new THREE.MeshStandardMaterial({ color: 0xb98a52, roughness: 0.38, metalness: 0.04 });
+    var shaftMat = new THREE.MeshStandardMaterial({ map: cueTexture(), roughness: 0.34, metalness: 0.05 });
     var buttMat = new THREE.MeshStandardMaterial({ color: 0x241209, roughness: 0.5 });
     var ferruleMat = new THREE.MeshStandardMaterial({ color: 0xf1efe6, roughness: 0.35 });
     var tipMat = new THREE.MeshStandardMaterial({ color: 0x2f6fb5, roughness: 0.7 });
 
-    var shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0048, 0.0098, 1.30, 14), shaftMat);
+    var shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0096, 0.0047, 1.30, 16), shaftMat);
     shaft.rotation.x = Math.PI / 2;
     shaft.position.z = 0.68;
     shaft.castShadow = true;
     cueGroup.add(shaft);
 
-    var butt = new THREE.Mesh(new THREE.CylinderGeometry(0.0098, 0.0104, 0.24, 14), buttMat);
+    var butt = new THREE.Mesh(new THREE.CylinderGeometry(0.0107, 0.0099, 0.24, 16), buttMat);
     butt.rotation.x = Math.PI / 2;
     butt.position.z = 1.46;
     butt.castShadow = true;
@@ -2425,6 +2626,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       } else if (mode === 'free') {
         cam.dist = fitFor(cam.elev, cam.azim);
       }
+      // 先落地 FOV 再算适配距离，否则 fitFor 用的是上一个模式的投影矩阵 → 画面被裁
+      camera.fov = cam.fov;
+      camera.updateProjectionMatrix();
+      if (cam.mode !== 'aim') cam.dist = fitFor(cam.elev, cam.azim);
       updateDesired(cueBall, dirX, dirZ);
     }
 
@@ -2486,8 +2691,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       cam.target.lerp(cam.desTarget, Math.min(1, k));
       camera.position.copy(cam.pos);
       camera.lookAt(cam.target);
-      if (Math.abs(camera.fov - cam.fov) > 0.05) {
-        camera.fov += (cam.fov - camera.fov) * Math.min(1, k);
+      if (Math.abs(camera.fov - cam.fov) > 0.01) {
+        camera.fov = cam.fov;
         camera.updateProjectionMatrix();
       }
     }
@@ -3000,6 +3205,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   UI.init(game, view, audio, api);
   root.BL.app = api;
   root.BL.game = game;   // 调试/自动测试用
+  root.BL.view = view;
   root.BL.debug = { showOver: function (w) { showOver(w); }, hideOver: hideOver };
 
   /* ---------------- 工具 ---------------- */

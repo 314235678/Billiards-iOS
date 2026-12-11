@@ -38,8 +38,17 @@
     for (var b = 0; b < maxBounce; b++) {
       var hb = P.rayBalls(balls, startX, startZ, dx, dz, true);
       var hc = P.rayCushion(startX, startZ, dx, dz);
+      var hp = rayPocket(startX, startZ, dx, dz);
       var tBall = hb ? hb.t : Infinity;
       var tCush = hc ? hc.t : Infinity;
+      var tPock = hp ? hp.t : Infinity;
+
+      // 直接滚进袋口：线就画到袋口为止
+      if (hp && tPock < tBall && tPock < tCush && tPock > 0.05) {
+        cbPath.push([startX + dx * tPock, startZ + dz * tPock]);
+        potPocket = hp.pocket;
+        break;
+      }
 
       if (hb && tBall <= tCush) {
         /* ---- 撞到球 ---- */
