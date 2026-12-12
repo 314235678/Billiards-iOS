@@ -2,7 +2,7 @@ const puppeteer = require('puppeteer-core');
 const path = require('path'); const fs = require('fs');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 (async () => {
-  const OUT = path.join(__dirname, '..', 'shots6');
+  const OUT = path.join(__dirname, '..', 'preview');
   const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new',
     args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const p = await b.newPage();
