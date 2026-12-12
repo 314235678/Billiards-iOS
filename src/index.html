@@ -13,43 +13,129 @@
 <body>
 <canvas id="cv"></canvas>
 
-<div id="topbar">
-  <div class="chips">
-    <div class="chip" id="chip0">
-      <div class="nm">你</div>
-      <div class="grp" id="grp0">等待分组</div>
-      <div class="balls" id="balls0"></div>
-    </div>
-    <div class="chip" id="chip1">
-      <div class="nm">电脑</div>
-      <div class="grp" id="grp1">等待分组</div>
-      <div class="balls" id="balls1"></div>
-    </div>
+<!-- ===== 顶部工具条 ===== -->
+<div id="top">
+  <div class="grp left">
+    <button class="tool" id="btnMove"><em>移球</em><i class="dot"></i></button>
+    <button class="tool on" id="btnAimLine"><em>瞄准线</em><i class="dot g"></i></button>
+    <button class="tool warn" id="btnReset"><em>重置</em></button>
+    <button class="tool blue on" id="btnDrill">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="7.5" cy="7" r="3.4"></circle>
+        <circle cx="16.5" cy="7" r="3.4"></circle>
+        <circle cx="12" cy="14.6" r="3.4"></circle>
+        <circle cx="8" cy="20" r="2.6"></circle>
+      </svg>
+      <em>球型练习</em>
+    </button>
   </div>
-  <div class="tools">
-    <button class="tb" id="btnView">视角 · 全景</button>
-    <button class="tb" id="btnAssist">辅助 · 完整</button>
-    <button class="tb" id="btnMenu">菜单</button>
+  <div class="grp right">
+    <button class="tool sq on" id="btnCam"><em>3D</em></button>
+    <button class="tool sq" id="btnMenu">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"></path>
+      </svg>
+    </button>
   </div>
 </div>
 
-<div id="turnbar"></div>
+<!-- ===== 玩家 / 回合状态 ===== -->
+<div id="status">
+  <div class="pl" id="pl0">
+    <b>你</b>
+    <span class="ds" id="grp0">待定</span>
+    <div class="balls" id="balls0"></div>
+  </div>
+  <div id="turnbar">你的回合</div>
+  <div class="pl r" id="pl1">
+    <b>电脑</b>
+    <span class="ds" id="grp1">待定</span>
+    <div class="balls" id="balls1"></div>
+  </div>
+</div>
 
+<!-- ===== 左下功能卡 ===== -->
+<div id="cards">
+  <button class="card" id="cardPos">
+    <span class="ico">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M5 19L19 5" stroke="currentColor" stroke-width="1.7" stroke-dasharray="2.6 2.6" fill="none"></path>
+        <circle cx="6.4" cy="17.6" r="2.6" fill="none" stroke="currentColor" stroke-width="1.7"></circle>
+        <circle cx="18" cy="6" r="2.2" fill="currentColor"></circle>
+      </svg>
+    </span>
+    <em>走位</em>
+  </button>
+  <button class="card" id="cardUndo">
+    <span class="ico">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M9 7H13.5a5.5 5.5 0 010 11H8" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linecap="round"></path>
+        <path d="M11.4 4.2L8 7l3.4 2.8" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"></path>
+      </svg>
+    </span>
+    <em>悔球</em>
+  </button>
+  <button class="card" id="cardHide">
+    <span class="ico">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M2.5 12S6 6.5 12 6.5 21.5 12 21.5 12 18 17.5 12 17.5 2.5 12 2.5 12z" stroke="currentColor" stroke-width="1.7" fill="none"></path>
+        <circle cx="12" cy="12" r="2.6" fill="currentColor"></circle>
+      </svg>
+    </span>
+    <em>显隐</em>
+  </button>
+</div>
+
+<!-- ===== 底部：瞄准微调 ===== -->
+<div id="fine">
+  <div class="track" id="fineTrack">
+    <div class="ticks" id="fineTicks"></div>
+    <i class="mk" id="fineMk"></i>
+  </div>
+</div>
+
+<!-- ===== 右侧：拉杆蓄力 ===== -->
+<div id="power">
+  <div class="hit" id="powerTrack">
+    <div class="pill">
+      <div class="fill" id="powerFill"></div>
+      <div class="levels"><i></i><i></i><i></i></div>
+      <div class="stick" id="powerStick">
+        <svg viewBox="0 0 26 200" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="cueWood" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stop-color="#6b3d1a"></stop>
+              <stop offset="0.45" stop-color="#d9a468"></stop>
+              <stop offset="0.75" stop-color="#f0c896"></stop>
+              <stop offset="1" stop-color="#8a5a2b"></stop>
+            </linearGradient>
+          </defs>
+          <rect x="10.5" y="16" width="5" height="172" rx="2" fill="url(#cueWood)"></rect>
+          <rect x="10.5" y="6" width="5" height="11" rx="1.6" fill="#f3f0e6"></rect>
+          <rect x="10.5" y="4" width="5" height="3" rx="1.4" fill="#2f7ec4"></rect>
+          <rect x="10.5" y="188" width="5" height="8" rx="2.4" fill="#2a2a2a"></rect>
+        </svg>
+      </div>
+    </div>
+    <div class="pct" id="powerTxt">0</div>
+  </div>
+</div>
+
+<!-- ===== 右下：杆法盘 ===== -->
 <div id="spinpad">
-  <div class="ring" id="spinRing"><div id="spinDot"></div></div>
+  <div class="ring" id="spinRing">
+    <div class="axes"></div>
+    <div class="cross" id="spinCross"></div>
+    <div class="dot" id="spinDot"></div>
+  </div>
   <div class="lbl">杆法</div>
 </div>
 
-<div id="powerbar">
-  <div class="track" id="powerTrack"><div class="fill" id="powerFill"></div></div>
-  <div class="pwr" id="powerTxt">0%</div>
-</div>
-
 <div id="toast"></div>
-<div id="hint">左右拖动瞄准 · 向下拉杆蓄力 · 松手击球</div>
-<div id="placingTip">点球台任意位置放白球</div>
+<div id="hint">点目标球自动瞄准 · 左右拖动改角度 · 拉右侧球杆蓄力松手击球</div>
+<div id="placingTip">拖动白球到合适位置</div>
 
-<!-- 开始界面 -->
+<!-- ===== 开始界面 ===== -->
 <div id="start" class="overlay show">
   <div class="panel">
     <div class="title">8 号球 · <span>3D 台球</span></div>
@@ -81,14 +167,22 @@
       </div>
     </div>
 
+    <div class="ops">
+      <b>怎么玩</b>
+      <div>· 点一下要打的目标球，视角和瞄准自动切到它</div>
+      <div>· 左右拖动屏幕改角度，底部「微调」条做精细修正</div>
+      <div>· 右侧球杆往下拉蓄力，<b>松手才出杆</b>（拖屏幕不会误击球）</div>
+      <div>· 右下杆法盘控制高低杆与左右塞</div>
+    </div>
+
     <div class="credit">
       物理模型参考公开文献自研实现（Han 2005 球动力学、Alciatore 碰撞冲量、Mathavan 2010 库边）；
-      渲染基于 three.js。v1.0.0
+      渲染基于 three.js。v1.1.0
     </div>
   </div>
 </div>
 
-<!-- 菜单 -->
+<!-- ===== 菜单 ===== -->
 <div id="menu" class="overlay">
   <div class="panel">
     <div class="title" style="font-size:21px">暂停 / 设置</div>
@@ -129,10 +223,9 @@
     </div>
 
     <div class="help">
-      <b>怎么打</b>　左右拖动屏幕转动瞄准方向；按住屏幕向下拉球杆蓄力，松手击球。
-      左下角白球盘拖动圆点决定打点位置：<b>上=高杆（跟进）</b>、<b>下=低杆（缩杆）</b>、
-      <b>左右=加塞</b>。右下角力度条也可以直接拖。<br>
-      双指拖动可转视角，双指捏合缩放。
+      <b>操作</b>　点目标球 → 自动瞄准并切换视角；左右拖动屏幕改角度；底部微调条做精细修正；
+      右侧球杆下拉蓄力、松手出杆（<b>拖屏幕不会误击球</b>）。右下杆法盘：<b>上=高杆</b>、<b>下=低杆</b>、
+      <b>左右=加塞</b>。双指拖动可转视角，双指捏合缩放。
       <hr>
       <b>规则</b>　开球后第一颗合法进球决定你的球组（1-7 全色 / 9-15 花色），
       把自己那组全打进后再打 8 号球即获胜。白球落袋、空杆、先碰对方球都算犯规，
@@ -145,12 +238,8 @@
     </div>
 
     <button class="close" id="btnResume">继续游戏</button>
+    <button class="close ghost" id="btnHome">返回主页</button>
   </div>
-</div>
-
-<div id="rotate">
-  <div class="ico">📱</div>
-  <div>请横屏使用，体验更好</div>
 </div>
 
 <script>

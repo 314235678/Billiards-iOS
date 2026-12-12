@@ -1,5 +1,10 @@
 /* =========================================================================
- * 应用控制：输入手势、相机、主循环、AI 排程
+ * 应用控制：手势、相机、主循环、AI 排程
+ *
+ * 交互原则（v1.1.0 重做）：
+ *   1. 点目标球 → 立刻瞄准它并把视角切到「它那个位置」，不会出杆
+ *   2. 左右拖屏幕 = 只改瞄准角度，松手绝不出杆（老版本会误击球）
+ *   3. 只有右侧球杆下拉蓄力 + 松手才出杆
  * ========================================================================= */
 (function (root) {
   'use strict';
@@ -17,48 +22,65 @@
   });
 
   /* ---------------- 可调参数 ---------------- */
-  var AIM_SENS = 0.0022;          // 每像素旋转弧度
-  var VIEW_MODES = ['overview', 'aim', 'top'];
-  var VIEW_NAMES = ['全景', '击球', '俯视'];
-  var viewIdx = 0;
+  var AIM_SENS = 0.0026;          // 每像素旋转弧度
+  var TAP_SLOP = 9;               // 判定「拖动」的像素阈值
+  var rAF;
 
   /* ---------------- 运行状态 ---------------- */
   var power = 0;
   var spinOx = 0, spinOy = 0;
-  var pullPxMax = 140;
-  var gAim = null;
-  var gCam = null;
   var ptrs = {};
+  var gCam = null;                // 双指视角
+  var aimDrag = null;             // 单指瞄准
+  var moveDrag = null;            // 移球
+  var placingPtr = null, placingAt = null;
   var aiTimer = null;
   var shotFx = 0;
   var shotCue = null;
   var started = false;
+  var cam3d = true;               // true=3D 击球视角，false=俯视全景
+  var moveMode = false;           // 移球模式
+  var targetBall = null;          // 点选的目标球
+  var drillIdx = 0;
+  var camCue = { x: game.cue.x, z: game.cue.z };   // 相机跟随点（滚动时冻结）
 
   /* ---------------- 对外 API ---------------- */
   var api = {
-    viewName: function () { return VIEW_NAMES[viewIdx]; },
-    cycleView: function () {
-      viewIdx = (viewIdx + 1) % VIEW_MODES.length;
-      view.setMode(VIEW_MODES[viewIdx], game.cue, Math.cos(game.aimAngle), Math.sin(game.aimAngle));
-      UI.refresh();
+    get cam3d() { return cam3d; },
+    get moveMode() { return moveMode; },
+    get target() { return targetBall; },
+
+    canAim: function () {
+      return game.phase === 'aim' && game.isHumanTurn() && !game.over && !UI.isOverlayOpen();
+    },
+    canCharge: function () {
+      return api.canAim();
+    },
+
+    /* ---- 顶栏 ---- */
+    toggleMove: function () {
+      moveMode = !moveMode;
+      UI.setMoveOn(moveMode);
+      UI.toast(moveMode ? '移球：拖动任意球摆位置（练球用）' : '移球已关闭', moveMode ? 'gold' : '', 1600);
+    },
+    toggleCam: function () {
+      cam3d = !cam3d;
+      UI.setCamOn(cam3d);
+      syncCam(true);
     },
     cycleAssist: function () {
-      game.assist = (game.assist + 1) % 3;
+      game.assist = game.assist > 0 ? 0 : 2;
       UI.refresh();
-      UI.toast('辅助线：' + ['关闭', '基础', '完整'][game.assist], 'gold', 1200);
+      UI.toast('瞄准线：' + (game.assist > 0 ? '开' : '关'), '', 1000);
     },
     setAssist: function (v) {
       game.assist = Math.max(0, Math.min(2, v | 0));
       UI.refresh();
     },
-    setLevel: function (v) {
-      game.aiLevel = v;
-      UI.refresh();
-    },
-    setSound: function (on) {
-      audio.setEnabled(on);
-      UI.refresh();
-    },
+    setLevel: function (v) { game.aiLevel = v; UI.refresh(); },
+    setSound: function (on) { audio.setEnabled(on); UI.refresh(); },
+
+    /* ---- 开局 / 练习 ---- */
     startGame: function (mode) {
       started = true;
       audio.resume();
@@ -66,44 +88,132 @@
       UI.hideMenu();
       hideOver();
       game.reset(mode);
-      viewIdx = 0;
-      view.setMode('overview', game.cue, Math.cos(game.aimAngle), Math.sin(game.aimAngle));
-      setPower(0);
-      spinOx = spinOy = 0;
-      UI.resetSpin();
+      drillIdx = 0;
+      resetRound();
+      cam3d = true;
+      UI.setCamOn(true);
+      camCue.x = game.cue.x; camCue.z = game.cue.z;
+      syncCam(true);
       UI.hint(mode === 'practice'
-        ? '自由练习：随便打，白球落袋会自动摆回'
-        : '左右拖动瞄准 · 向下拉杆蓄力 · 松手击球');
+        ? '点目标球自动瞄准 · 拉右侧球杆蓄力松手击球'
+        : '点目标球自动瞄准 · 左右拖动改角度 · 拉杆蓄力松手击球');
       UI.refresh();
     },
     restart: function (mode) {
       api.startGame(mode || game.mode);
     },
+    nextDrill: function () {
+      var idx = game.mode === 'practice' && game.drill != null ? (game.drill + 1) % root.BL.DRILLS.length : 0;
+      drillIdx = idx;
+      started = true;
+      audio.resume();
+      UI.hideStart();
+      hideOver();
+      var d = game.startDrill(idx);
+      resetRound();
+      cam3d = true;
+      UI.setCamOn(true);
+      camCue.x = game.cue.x; camCue.z = game.cue.z;
+      syncCam(true);
+      UI.toast('球型练习 · ' + d.name + ' — ' + d.tip, 'gold', 2400);
+      UI.refresh();
+    },
+
+    /* ---- 悔球 ---- */
+    undo: function () {
+      if (game.phase === 'rolling') { UI.toast('球还在滚，停稳再悔球', 'bad', 1200); return; }
+      if (aiTimer) { clearTimeout(aiTimer); aiTimer = null; }
+      if (!game.undo()) { UI.toast('没有可以悔的杆了', 'bad', 1100); return; }
+      setPower(0);
+      spinOx = spinOy = 0;
+      UI.resetSpin();
+      clearTarget();
+      camCue.x = game.cue.x; camCue.z = game.cue.z;
+      syncCam(true);
+      UI.toast('已悔回上一杆', 'gold', 1100);
+      UI.refresh();
+    },
+
+    /* ---- 击球 / 杆法 ---- */
+    setPowerFromDrag: function (p) {
+      if (!api.canCharge()) { setPower(0); return; }
+      setPower(p);
+    },
+    commitShot: function () {
+      if (power > 0.06) api.shootNow(power);
+      else setPower(0);
+    },
+    cancelCharge: function () { setPower(0); },
+    shootNow: function (p) {
+      if (!api.canCharge()) { setPower(0); return; }
+      doShoot(p == null ? Math.max(0.35, power) : p);
+    },
     setSpin: function (ox, oy) {
       spinOx = ox; spinOy = oy;
     },
-    setPowerFromBar: function (p) {
-      if (game.phase !== 'aim' || !game.isHumanTurn()) return;
-      setPower(p);
+    fineAim: function (dRad) {
+      if (!api.canAim()) return;
+      game.aimAngle += dRad;
+      wrapAngle();
+      clearTarget();
     },
-    commitBarShot: function () {
-      if (power > 0.05) doShoot(power);
-      else setPower(0);
+    /* 点台面：把白球挪到指定位置（自由球 / 移球模式调试用） */
+    placeAt: function (cx, cy) {
+      var pt = view.pickCloth(cx, cy, getRect());
+      if (!pt) return false;
+      if (game.phase !== 'placing') return false;
+      return game.placeCueBall(pt.x, pt.z);
     }
   };
 
   UI.init(game, view, audio, api);
   root.BL.app = api;
-  root.BL.game = game;   // 调试/自动测试用
+  root.BL.game = game;
   root.BL.view = view;
   root.BL.debug = { showOver: function (w) { showOver(w); }, hideOver: hideOver };
 
-  /* ---------------- 工具 ---------------- */
+  /* ---------------- 小工具 ---------------- */
   function setPower(p) {
     power = Math.max(0, Math.min(1, p));
     UI.setPower(power);
   }
+  function wrapAngle() {
+    while (game.aimAngle > Math.PI) game.aimAngle -= Math.PI * 2;
+    while (game.aimAngle < -Math.PI) game.aimAngle += Math.PI * 2;
+  }
+  function resetRound() {
+    setPower(0);
+    spinOx = spinOy = 0;
+    UI.resetSpin();
+    clearTarget();
+    moveMode = false;
+    UI.setMoveOn(false);
+  }
+  function clearTarget() {
+    targetBall = null;
+    view.setFocusBall(null);
+  }
+  function selectTarget(b) {
+    targetBall = b;
+    game.aimAt(b.x, b.z);
+    view.setFocusBall(b.x, b.z);
+    if (!cam3d) { cam3d = true; UI.setCamOn(true); }
+    syncCam(true);
+    /* 让相机「切到那颗球的位置」：距离按白球到目标球算 */
+    UI.hint('已瞄准 ' + b.number + ' 号球 · 左右拖动微调');
+  }
 
+  /* ---------------- 相机 ---------------- */
+  function syncCam(force) {
+    var dir = game.aimDir();
+    if (!cam3d) {
+      if (force || view.cam.mode !== 'top') view.setMode('top', game.cue, dir.x, dir.z);
+      return;
+    }
+    if (force || view.cam.mode !== 'aim') view.setMode('aim', game.cue, dir.x, dir.z);
+  }
+
+  /* ---------------- 击球 ---------------- */
   function doShoot(p) {
     if (!game.canShoot()) { setPower(0); return; }
     var ok = game.shoot(p, spinOx, spinOy);
@@ -118,16 +228,15 @@
     setPower(0);
     spinOx = 0; spinOy = 0;
     UI.resetSpin();
+    clearTarget();
   }
 
   /* ---------------- 游戏事件 ---------------- */
   function onGameEvent(e) {
-    if (!UI.game) return;          // 构造函数里就会触发一次 reset 事件，此时 UI 还没接上
+    if (!UI.game) return;
     if (e.type === 'state') {
       UI.refresh();
       scheduleAI();
-    } else if (e.type === 'shoot') {
-      // 记一杆
     } else if (e.type === 'shotEnd') {
       var r = e.result;
       if (game.mode === 'practice') {
@@ -146,7 +255,10 @@
       } else if (r.reason) {
         UI.toast(r.reason, '', 1200);
       }
+      camCue.x = game.cue.x; camCue.z = game.cue.z;
       scheduleAI();
+    } else if (e.type === 'reset') {
+      clearTarget();
     }
   }
 
@@ -161,7 +273,7 @@
       aiTimer = null;
       if (game.mode !== 'match' || game.over) return;
       if (!game.players[game.turn].isAI) return;
-      if (UI.isOverlayOpen()) return;      // 玩家在看菜单，先不动
+      if (UI.isOverlayOpen()) return;
 
       if (game.phase === 'placing') {
         var pp = root.BL.AI.plan(game);
@@ -174,13 +286,15 @@
           }
         }
         if (ok) UI.toast('电脑获得自由球', '', 1200);
-        return;   // 摆放成功会再触发 state → 继续排程出杆
+        return;
       }
 
       if (game.phase !== 'aim') return;
       var plan = root.BL.AI.plan(game);
       if (!plan || plan.needPlace) return;
-      game.aimAngle = plan.angle;         // 让球杆先转过去，看得见「电脑在瞄准」
+      game.aimAngle = plan.angle;
+      camCue.x = game.cue.x; camCue.z = game.cue.z;
+      syncCam(true);
       UI.refresh();
       setTimeout(function () {
         if (game.phase !== 'aim' || !game.players[game.turn].isAI) return;
@@ -201,13 +315,13 @@
       '<div class="det" style="font-size:12.5px;color:#9aa7b4;margin-top:8px;line-height:1.7"></div>' +
       '<div class="big" style="margin-top:18px">' +
       '<button class="pri" id="btnAgain"><b>再来一局</b><em>重新摆球开始</em></button>' +
-      '<button id="btnHome"><b>返回主页</b><em>切换模式</em></button>' +
+      '<button id="btnHome2"><b>返回主页</b><em>切换模式</em></button>' +
       '</div></div>';
     document.body.appendChild(overEl);
     overEl.querySelector('#btnAgain').addEventListener('click', function () {
       api.startGame(game.mode);
     });
-    overEl.querySelector('#btnHome').addEventListener('click', function () {
+    overEl.querySelector('#btnHome2').addEventListener('click', function () {
       hideOver();
       UI.showStart();
     });
@@ -240,20 +354,44 @@
 
     var n = Object.keys(ptrs).length;
     if (n === 2) {
-      gAim = null; setPower(0);
+      aimDrag = null; moveDrag = null;
       var m = midOfTwo();
       gCam = { mx: m.x, my: m.y, d: m.d };
       return;
     }
     if (n > 2) return;
 
+    /* 自由球：拖动白球摆位置 */
     if (game.phase === 'placing' && game.isHumanTurn()) {
-      tryPlace(e.clientX, e.clientY);
+      placingPtr = e.pointerId;
+      placingAt = { x: e.clientX, y: e.clientY };
+      previewPlace(e.clientX, e.clientY);
       return;
     }
+
+    if (!started) return;
+
+    /* 移球模式：拖动任意一颗球 */
+    if (moveMode && game.phase === 'aim') {
+      var mb = view.pickBall(e.clientX, e.clientY, getRect(), game.balls);
+      if (mb) {
+        game.pushHistory();
+        moveDrag = { ball: mb, id: e.pointerId, x0: mb.x, z0: mb.z };
+        if (mb.number === 0) clearTarget();
+        return;
+      }
+    }
+
     if (!game.canShoot() || !game.isHumanTurn()) return;
-    if (started) UI.hint('左右拖动瞄准 · 向下拉杆蓄力 · 松手击球');
-    gAim = { x0: e.clientX, y0: e.clientY, lx: e.clientX, ly: e.clientY, pull: false };
+
+    /* 点球 → 自动瞄准 + 切视角（关键：不出杆） */
+    var b = view.pickBall(e.clientX, e.clientY, getRect(), game.balls);
+    if (b && b.number !== 0 && b.active) {
+      selectTarget(b);
+      aimDrag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, lx: e.clientX, moved: false, locked: true };
+      return;
+    }
+    aimDrag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, lx: e.clientX, moved: false, locked: false };
   }
 
   function onMove(e) {
@@ -268,50 +406,101 @@
       return;
     }
 
-    if (game.phase === 'placing' && game.isHumanTurn()) {
-      var pt = view.pickCloth(e.clientX, e.clientY, getRect());
-      if (pt) view.showGhostCue(pt.x, pt.z, game.cueSpotFree(pt.x, pt.z));
+    /* 自由球拖动 */
+    if (placingPtr === e.pointerId) {
+      placingAt = { x: e.clientX, y: e.clientY };
+      previewPlace(e.clientX, e.clientY);
       return;
     }
 
-    if (!gAim) return;
-    var dx = e.clientX - gAim.lx, dy = e.clientY - gAim.ly;
-    gAim.lx = e.clientX; gAim.ly = e.clientY;
+    /* 移球 */
+    if (moveDrag && moveDrag.id === e.pointerId) {
+      var pt = view.pickCloth(e.clientX, e.clientY, getRect());
+      if (pt) moveBallTo(moveDrag.ball, pt.x, pt.z);
+      return;
+    }
 
-    if (!gAim.pull && (e.clientY - gAim.y0) > 12) {
-      gAim.pull = true;
-      gAim.base = gAim.y0;
+    if (!aimDrag || aimDrag.id !== e.pointerId) return;
+
+    var dx = e.clientX - aimDrag.lx;
+    aimDrag.lx = e.clientX;
+    if (!aimDrag.moved) {
+      if (Math.abs(e.clientX - aimDrag.x0) + Math.abs(e.clientY - aimDrag.y0) < TAP_SLOP) return;
+      aimDrag.moved = true;
+      // 一旦开始拖动，之前点中的目标球高亮就作废（否则环还留在那颗球上，看着像没生效）
+      clearTarget();
     }
-    if (gAim.pull) {
-      var pull = (e.clientY - gAim.base - 12);
-      setPower(pull / pullPxMax);
-    } else {
-      game.aimAngle += dx * AIM_SENS;
-      if (game.aimAngle > Math.PI) game.aimAngle -= Math.PI * 2;
-      if (game.aimAngle < -Math.PI) game.aimAngle += Math.PI * 2;
-    }
+    game.aimAngle += dx * AIM_SENS;
+    wrapAngle();
   }
 
   function onUp(e) {
     delete ptrs[e.pointerId];
     if (gCam && Object.keys(ptrs).length < 2) gCam = null;
-    if (!gAim) return;
-    var wasPull = gAim.pull;
-    gAim = null;
-    if (wasPull && power > 0.06) doShoot(power);
-    else setPower(0);
+
+    /* 自由球落位 */
+    if (placingPtr === e.pointerId) {
+      placingPtr = null;
+      if (placingAt) commitPlace(placingAt.x, placingAt.y);
+      placingAt = null;
+      return;
+    }
+
+    /* 移球结束 */
+    if (moveDrag && moveDrag.id === e.pointerId) {
+      var b = moveDrag.ball;
+      if (!spotFree(b, b.x, b.z)) {
+        b.x = moveDrag.x0; b.z = moveDrag.z0;
+        UI.toast('这里放不下', 'bad', 900);
+      } else {
+        game.world = P.makeWorld(game.balls);
+        P.resetKinematics(b);
+        game.onEvent({ type: 'state' });
+      }
+      moveDrag = null;
+      return;
+    }
+
+    /* 瞄准结束：松手什么都不做（绝不自动出杆） */
+    if (aimDrag && aimDrag.id === e.pointerId) aimDrag = null;
   }
 
-  function tryPlace(cx, cy) {
+  function previewPlace(cx, cy) {
     var pt = view.pickCloth(cx, cy, getRect());
+    if (pt) view.showGhostCue(pt.x, pt.z, game.cueSpotFree(pt.x, pt.z));
+  }
+
+  function commitPlace(cx, cy) {
+    var pt = view.pickCloth(cx, cy, getRect());
+    view.showGhostCue(null);
     if (!pt) return;
     if (game.placeCueBall(pt.x, pt.z)) {
-      view.showGhostCue(null);
       UI.placing(false);
       UI.toast('白球已摆好', 'good', 900);
+      camCue.x = game.cue.x; camCue.z = game.cue.z;
+      syncCam(true);
     } else {
       UI.toast('这里摆不下白球', 'bad', 900);
     }
+  }
+
+  function spotFree(moving, x, z) {
+    if (Math.abs(x) > P.A - P.R * 1.02 || Math.abs(z) > P.B - P.R * 1.02) return false;
+    for (var i = 0; i < game.balls.length; i++) {
+      var b = game.balls[i];
+      if (b === moving || !b.active) continue;
+      if (Math.hypot(x - b.x, z - b.z) < 2 * P.R + 0.001) return false;
+    }
+    return true;
+  }
+
+  function moveBallTo(ball, x, z) {
+    x = Math.max(-P.A + P.R, Math.min(P.A - P.R, x));
+    z = Math.max(-P.B + P.R, Math.min(P.B - P.R, z));
+    if (!spotFree(ball, x, z)) return false;
+    ball.x = x; ball.z = z;
+    if (ball.number === 0) { camCue.x = x; camCue.z = z; }
+    return true;
   }
 
   cv.addEventListener('pointerdown', onDown, { passive: false });
@@ -328,13 +517,14 @@
   /* 键盘（桌面调试用） */
   window.addEventListener('keydown', function (e) {
     if (UI.isOverlayOpen()) return;
-    if (e.key === 'ArrowLeft') { game.aimAngle -= 0.035; e.preventDefault(); }
-    else if (e.key === 'ArrowRight') { game.aimAngle += 0.035; e.preventDefault(); }
+    if (e.key === 'ArrowLeft') { game.aimAngle -= 0.02; clearTarget(); e.preventDefault(); }
+    else if (e.key === 'ArrowRight') { game.aimAngle += 0.02; clearTarget(); e.preventDefault(); }
     else if (e.key === 'ArrowUp') { setPower(Math.min(1, power + 0.06)); e.preventDefault(); }
     else if (e.key === 'ArrowDown') { setPower(Math.max(0, power - 0.06)); e.preventDefault(); }
-    else if (e.key === ' ') { if (power > 0.05) doShoot(power); else doShoot(0.45); e.preventDefault(); }
-    else if (e.key === 'v' || e.key === 'V') api.cycleView();
+    else if (e.key === ' ') { api.shootNow(Math.max(0.35, power)); e.preventDefault(); }
+    else if (e.key === 'v' || e.key === 'V') api.toggleCam();
     else if (e.key === 'a' || e.key === 'A') api.cycleAssist();
+    else if (e.key === 'z' || e.key === 'Z') api.undo();
     else if (e.key === 'Escape') UI.showMenu();
   });
 
@@ -342,8 +532,8 @@
   function onResize() {
     var w = window.innerWidth, h = window.innerHeight;
     view.resize(w, h);
-    pullPxMax = Math.max(110, Math.min(190, h * 0.34));
     getRect();
+    syncCam(true);
   }
   window.addEventListener('resize', onResize);
   window.addEventListener('orientationchange', function () { setTimeout(onResize, 250); });
@@ -352,47 +542,53 @@
   var last = 0;
   var fpsAcc = 0, fpsN = 0, lowQ = false;
   function frame(ts) {
-    requestAnimationFrame(frame);
+    rAF = requestAnimationFrame(frame);
     var dt = last ? (ts - last) / 1000 : 1 / 60;
     last = ts;
-    // 某些环境 rAF 的时间戳会重复（dt=0），此时按 60fps 推进，避免游戏「卡住」
     if (!(dt > 0.0004)) dt = 1 / 60;
     if (dt > 0.2) dt = 0.2;
 
     game.update(dt);
     view.syncBalls(game.balls, dt);
 
-    var dirX = Math.cos(game.aimAngle), dirZ = Math.sin(game.aimAngle);
     var aiming = (game.phase === 'aim' && !game.over);
+    var dirX = Math.cos(game.aimAngle), dirZ = Math.sin(game.aimAngle);
 
-    // 球杆
+    /* 相机跟随点：只在可以瞄准时更新，滚动期间冻结，避免镜头乱甩 */
+    if (game.phase === 'aim' || game.phase === 'placing') {
+      camCue.x = game.cue.x; camCue.z = game.cue.z;
+    }
+
+    /* 目标球高亮跟随（球会滚） */
+    if (targetBall && targetBall.active) view.setFocusBall(targetBall.x, targetBall.z);
+    else if (targetBall && !targetBall.active) clearTarget();
+
+    /* 球杆 */
     if (shotFx > 0) {
       shotFx -= dt;
-      if (shotCue) {
-        view.setCue(true, shotCue, shotCue.dx, shotCue.dz, -shotCue.pull * 0.5);
-      }
-    } else if (aiming) {
+      if (shotCue) view.setCue(true, shotCue, shotCue.dx, shotCue.dz, -shotCue.pull * 0.5);
+    } else if (aiming && game.isHumanTurn()) {
       view.setCue(true, game.cue, dirX, dirZ, power * 0.075 + 0.004);
+    } else if (aiming) {
+      view.setCue(true, game.cue, dirX, dirZ, 0.004);
     } else {
       view.setCue(false);
     }
 
-    // 辅助线
+    /* 辅助线 */
     if (aiming && game.assist > 0) {
-      view.drawAim(game.prediction());
+      var pred = game.prediction();
+      if (pred && !UI.posLine) pred.tangentPath = null;
+      view.drawAim(pred);
     } else {
       view.drawAim(null);
     }
 
-    // 摆球提示
-    if (game.phase === 'placing' && game.isHumanTurn()) {
-      UI.placing(true);
-    } else {
-      UI.placing(false);
-      view.showGhostCue(null);
-    }
+    /* 摆球提示 */
+    if (game.phase === 'placing' && game.isHumanTurn()) UI.placing(true);
+    else { UI.placing(false); view.showGhostCue(null); }
 
-    // 掉帧监测：连续 2 秒平均低于 34fps 就降画质（老旧机型兜底）
+    /* 掉帧监测：连续 2 秒平均低于 34fps 就降画质（老旧机型兜底） */
     if (!lowQ) {
       fpsAcc += dt; fpsN++;
       if (fpsN >= 60) {
@@ -402,14 +598,15 @@
       }
     }
 
-    view.updateCamera(dt, game.cue, dirX, dirZ);
+    view.updateCamera(dt, camCue, dirX, dirZ);
     view.render();
     UI.update(dt);
   }
 
   onResize();
+  /* 首屏：整桌视角，让开始界面背后有台面 */
+  view.setMode('table', game.cue, 1, 0);
+  cam3d = false;
+  UI.setCamOn(false);
   requestAnimationFrame(frame);
-
-  /* 首屏就让相机有个缓慢的推近，显得有生气 */
-  view.setMode('overview', game.cue, 1, 0);
 })(typeof globalThis !== 'undefined' ? globalThis : this);

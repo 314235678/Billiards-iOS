@@ -30,8 +30,9 @@
   Game.prototype.reset = function (mode, opts) {
     opts = opts || {};
     this.mode = mode || 'match';
-    this.balls = P.rackBalls();
+    this.balls = opts.balls || P.rackBalls();
     this.world = P.makeWorld(this.balls);
+    this.history = [];
     this.cue = this.balls[0];
     this.phase = 'aim';
     this.turn = 0;
@@ -113,6 +114,7 @@
   Game.prototype.shoot = function (power01, ox, oy) {
     if (!this.canShoot()) return false;
     if (power01 < 0.02) return false;
+    this.pushHistory();
     var me = this.players[this.turn];
     this.shotMeta = {
       group: me.group,
@@ -334,6 +336,151 @@
     return true;
   };
 
+  /* ---------------- 悔球：存档 / 回档 ---------------- */
+  Game.prototype.snapshot = function () {
+    var bs = [];
+    for (var i = 0; i < this.balls.length; i++) {
+      var b = this.balls[i];
+      bs.push({ x: b.x, z: b.z, active: b.active, pocketed: b.pocketed, sink: b.sink, sp: b.sinkPocket });
+    }
+    return {
+      balls: bs,
+      turn: this.turn, phase: this.phase, ballInHand: this.ballInHand,
+      over: this.over, winner: this.winner, breakDone: this.breakDone,
+      groups: [this.players[0].group, this.players[1].group],
+      stats: { pot: this.stats.pot, streak: this.stats.streak, shots: this.stats.shots, best: this.stats.best },
+      aimAngle: this.aimAngle
+    };
+  };
+
+  Game.prototype.pushHistory = function () {
+    if (!this.history) this.history = [];
+    this.history.push(this.snapshot());
+    while (this.history.length > 16) this.history.shift();
+  };
+
+  Game.prototype.restore = function (s) {
+    for (var i = 0; i < this.balls.length && i < s.balls.length; i++) {
+      var b = this.balls[i], q = s.balls[i];
+      b.x = q.x; b.z = q.z;
+      b.active = q.active; b.pocketed = q.pocketed;
+      b.sink = q.sink; b.sinkPocket = q.sp;
+      P.resetKinematics(b);
+    }
+    this.world = P.makeWorld(this.balls);
+    this.turn = s.turn;
+    this.ballInHand = s.ballInHand;
+    this.over = s.over;
+    this.winner = s.winner;
+    this.breakDone = s.breakDone;
+    this.players[0].group = s.groups[0];
+    this.players[1].group = s.groups[1];
+    this.stats.pot = s.stats.pot;
+    this.stats.streak = s.stats.streak;
+    this.stats.shots = s.stats.shots;
+    this.stats.best = s.stats.best;
+    this.aimAngle = s.aimAngle;
+    this.phase = s.over ? 'over' : (s.ballInHand ? 'placing' : 'aim');
+    this.acc = 0;
+    this.shotEvents = null;
+    this.onEvent({ type: 'state' });
+  };
+
+  Game.prototype.undo = function () {
+    if (!this.history || !this.history.length) return false;
+    this.restore(this.history.pop());
+    return true;
+  };
+
+  Game.prototype.canUndo = function () {
+    return !!(this.history && this.history.length);
+  };
+
+  /* ---------------- 球型练习：预设摆球 ---------------- */
+  function onSeg(ax, az, bx, bz, t) {
+    return [ax + (bx - ax) * t, az + (bz - az) * t];
+  }
+
+  // 指定摆放：spec[num] = [x, z]，没写的球收起来（视为已进袋）
+  function buildSet(spec) {
+    var out = [];
+    for (var n = 0; n <= 15; n++) {
+      var p = spec[n];
+      var b = P.makeBall(n, p ? p[0] : 0, p ? p[1] : 0);
+      if (!p) { b.active = false; b.pocketed = true; b.sink = 1; }
+      out.push(b);
+    }
+    return out;
+  }
+
+  var CPX = P.A - P.R * 0.7, CPZ = P.B - P.R * 0.7;   // 右上角袋口附近
+
+  var DRILLS = [
+    {
+      name: '开球架',
+      tip: '标准三角，试一杆开球',
+      build: function () { return P.rackBalls(); }
+    },
+    {
+      name: '直线球',
+      tip: '白球、目标球、袋口一条线，练直球',
+      build: function () {
+        var c = [-0.62, -0.28];
+        var o = onSeg(c[0], c[1], CPX, CPZ, 0.72);
+        var s = {}; s[0] = c; s[1] = o;
+        return buildSet(s);
+      }
+    },
+    {
+      name: '薄球',
+      tip: '目标球贴库，切薄一点打进角袋',
+      build: function () {
+        var s = {};
+        s[0] = [-0.30, -0.34];
+        s[3] = [CPX - 0.30, 0.455];
+        return buildSet(s);
+      }
+    },
+    {
+      name: '贴库球',
+      tip: '目标球贴着长库，练低杆控制',
+      build: function () {
+        var s = {};
+        s[0] = [0.10, 0.02];
+        s[5] = [0.62, 0.455];
+        s[2] = [-0.70, -0.40];
+        return buildSet(s);
+      }
+    },
+    {
+      name: '清台 5 球',
+      tip: '5 颗球随便打，练走位连贯',
+      build: function () {
+        var s = {};
+        s[0] = [-0.72, 0];
+        s[1] = [-0.36, -0.22];
+        s[2] = [0.05, 0.18];
+        s[3] = [0.44, -0.12];
+        s[4] = [0.72, 0.30];
+        s[5] = [0.86, -0.36];
+        return buildSet(s);
+      }
+    }
+  ];
+
+  Game.prototype.startDrill = function (idx) {
+    var i = ((idx == null ? 0 : idx) % DRILLS.length + DRILLS.length) % DRILLS.length;
+    this.reset('practice', { balls: DRILLS[i].build() });
+    this.drill = i;
+    return DRILLS[i];
+  };
+
+  Game.prototype.aimAtBall = function (b) {
+    if (!b || !b.active) return false;
+    this.aimAt(b.x, b.z);
+    return true;
+  };
+
   Game.prototype.aimAt = function (x, z) {
     var dx = x - this.cue.x, dz = z - this.cue.z;
     if (Math.hypot(dx, dz) < 1e-4) return;
@@ -345,6 +492,7 @@
   };
 
   root.BL.Game = Game;
+  root.BL.DRILLS = DRILLS;
   root.BL.powerToSpeed = powerToSpeed;
   root.BL.groupOf = groupOf;
   root.BL.GROUP_CN = GROUP_CN;

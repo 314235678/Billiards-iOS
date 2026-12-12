@@ -242,6 +242,9 @@
     // 关键：外框必须比台面大一圈（CLOTH_EXT），否则袋口圆孔会压在矩形边界上，
     // earcut 三角化会把孔洞丢掉（踩过这个坑）。
     var CLOTH_EXT = 0.135;
+    // 台呢开孔半径 = 真实袋口 × 这个系数。原来取 1.62，孔比库边缺口还大，
+    // 袋口周围一圈全黑，看着像「糊了一块黑饼」。1.04 刚好让袋口贴着缺口边。
+    var POCKET_HOLE = 1.04;
     function clothShapeWithHoles(scale) {
       var ex = CLOTH_EXT;
       var sh = new THREE.Shape();
@@ -265,7 +268,7 @@
       uv.needsUpdate = true;
     }
 
-    var clothGeo = new THREE.ExtrudeGeometry(clothShapeWithHoles(1.62), {
+    var clothGeo = new THREE.ExtrudeGeometry(clothShapeWithHoles(POCKET_HOLE), {
       depth: 0.02, bevelEnabled: false, steps: 1, curveSegments: 8
     });
     normalizeUV(clothGeo, A * 2, B * 2);
@@ -393,9 +396,14 @@
       -(A + 0.0132 + RAIL_W + apronW / 2 - 0.004), -APRON_H / 2 - 0.008, 0, woodMat);
 
     /* ---------- 袋口 ---------- */
-    var leatherMat = new THREE.MeshStandardMaterial({ color: 0x1a1108, roughness: 0.82, metalness: 0.15 });
+    // 参考真台子：袋口是「墨绿皮革袋 + 圆润的皮革袋嘴」，不是一个挖在木头上的黑洞。
+    var leatherMat = new THREE.MeshStandardMaterial({ color: 0x20160d, roughness: 0.78, metalness: 0.10 });
+    var pocketMat = new THREE.MeshStandardMaterial({ color: 0x0c231a, roughness: 0.92, metalness: 0.05 });
+    var pocketDS = new THREE.MeshStandardMaterial({
+      color: 0x0a1d15, roughness: 0.86, metalness: 0.08, side: THREE.DoubleSide
+    });
     var funnelMat = new THREE.MeshStandardMaterial({
-      color: 0x0b0f13, roughness: 0.9, metalness: 0.2, side: THREE.BackSide
+      color: 0x08140f, roughness: 0.95, metalness: 0.05, side: THREE.BackSide
     });
 
     // 台呢上的暗角：靠库边和袋口自然变暗，画面立刻「沉」下去
@@ -427,7 +435,7 @@
     var aoTex = new THREE.CanvasTexture(aoCanvas);
     aoTex.colorSpace = THREE.SRGBColorSpace;
     // 台床（带孔，深度 0.06，藏在台呢下面）
-    var slateGeo = new THREE.ExtrudeGeometry(clothShapeWithHoles(1.62), {
+    var slateGeo = new THREE.ExtrudeGeometry(clothShapeWithHoles(POCKET_HOLE), {
       depth: 0.06, bevelEnabled: false, steps: 1, curveSegments: 8
     });
     slate = new THREE.Mesh(slateGeo, slateMat);
@@ -436,7 +444,7 @@
     slate.receiveShadow = true;
     scene.add(slate);
 
-    var aoGeo = new THREE.ShapeGeometry(clothShapeWithHoles(1.62), 8);
+    var aoGeo = new THREE.ShapeGeometry(clothShapeWithHoles(POCKET_HOLE), 8);
     normalizeUV(aoGeo, A * 2, B * 2);
     var aoPlane = new THREE.Mesh(
       aoGeo,
@@ -447,38 +455,46 @@
     scene.add(aoPlane);
 
     P.POCKETS.forEach(function (p) {
-      var R0 = p.r * 1.52;
-      // 漏斗内壁（从袋口往下收），背面上色所以从上往下能看到内壁
+      var mouth = p.r * 1.02;          // 袋口半径：和台呢开孔、库边缺口对齐
+      var corner = p.kind === 'corner';
+
+      // 漏斗内壁：从台呢高度往下收
       var funnel = new THREE.Mesh(
-        new THREE.CylinderGeometry(R0, p.r * 0.52, 0.14, 28, 1, true),
+        new THREE.CylinderGeometry(mouth * 0.99, p.r * 0.46, 0.20, 32, 1, true),
         funnelMat
       );
-      funnel.position.set(p.x, -0.069, p.z);
+      funnel.position.set(p.x, -0.098, p.z);
       scene.add(funnel);
 
-      // 袋底
+      // 袋底（暗到发黑，才有「深」的感觉）
       var bottom = new THREE.Mesh(
-        new THREE.CircleGeometry(p.r * 0.52, 18),
+        new THREE.CircleGeometry(p.r * 0.46, 20),
         new THREE.MeshBasicMaterial({ color: 0x000000 })
       );
       bottom.rotation.x = -Math.PI / 2;
-      bottom.position.set(p.x, -0.138, p.z);
+      bottom.position.set(p.x, -0.196, p.z);
       scene.add(bottom);
 
-      // 袋口皮革护圈
-      var rim = new THREE.Mesh(new THREE.TorusGeometry(R0, 0.0078, 10, 40), leatherMat);
-      rim.rotation.x = Math.PI / 2;
-      rim.position.set(p.x, 0.003, p.z);
-      rim.castShadow = false;
-      scene.add(rim);
-
-      // 漏斗外的一圈薄铁圈，让袋口看起来是「嵌进台面」的
-      var lip = new THREE.Mesh(new THREE.TorusGeometry(R0 * 1.01, 0.0022, 6, 36), new THREE.MeshStandardMaterial({
-        color: 0x6b5a3e, roughness: 0.35, metalness: 0.75
-      }));
-      lip.rotation.x = Math.PI / 2;
-      lip.position.set(p.x, 0.0086, p.z);
-      scene.add(lip);
+      if (corner) {
+        // 角袋：喇叭形的皮革袋嘴（下窄上宽），把袋口和库边自然接起来
+        var housing = new THREE.Mesh(
+          new THREE.CylinderGeometry(mouth + 0.016, mouth * 0.97, 0.026, 40, 1, true),
+          pocketDS
+        );
+        housing.position.set(p.x, 0.013, p.z);
+        housing.castShadow = true;
+        housing.receiveShadow = true;
+        scene.add(housing);
+      } else {
+        // 中袋：矮一点的同款袋嘴
+        var lip = new THREE.Mesh(
+          new THREE.CylinderGeometry(mouth + 0.010, mouth * 0.97, 0.018, 36, 1, true),
+          pocketDS
+        );
+        lip.position.set(p.x, 0.009, p.z);
+        lip.castShadow = true;
+        scene.add(lip);
+      }
     });
 
     /* ---------- 桌腿 + 地面 ---------- */
@@ -495,6 +511,36 @@
     floor.position.y = -0.72 - APRON_H;
     floor.receiveShadow = true;
     scene.add(floor);
+
+    /* ---------- 球厅背景（免得俯视时四周一片纯黑） ---------- */
+    (function backdrop() {
+      var c = canvas2d(64, 512);
+      var x = c.getContext('2d');
+      var g = x.createLinearGradient(0, 0, 0, 512);
+      g.addColorStop(0.00, '#0c1118');   // 天花板
+      g.addColorStop(0.22, '#0b1017');
+      g.addColorStop(0.38, '#0d1219');
+      g.addColorStop(0.50, '#131a22');   // 墙面（受灯带照亮）
+      g.addColorStop(0.58, '#171d25');
+      g.addColorStop(0.70, '#0f141a');
+      g.addColorStop(0.84, '#0a0d11');
+      g.addColorStop(1.00, '#06080b');   // 地面方向
+      x.fillStyle = g; x.fillRect(0, 0, 64, 512);
+      // 远处灯带的暖光
+      var gl = x.createRadialGradient(32, 268, 6, 32, 268, 190);
+      gl.addColorStop(0, 'rgba(255,206,150,0.30)');
+      gl.addColorStop(0.45, 'rgba(255,186,120,0.09)');
+      gl.addColorStop(1, 'rgba(255,186,120,0)');
+      x.fillStyle = gl; x.fillRect(0, 60, 64, 380);
+      var tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      var sky = new THREE.Mesh(
+        new THREE.SphereGeometry(11, 32, 20),
+        new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false })
+      );
+      sky.position.y = 0.2;
+      scene.add(sky);
+    })();
 
     /* ---------- 球 ---------- */
     // 接触阴影：球下面一片柔和的黑色椭圆，3D 立体感几乎全靠它
@@ -581,6 +627,9 @@
     cueGroup.add(tip);
 
     cueGroup.visible = false;
+    // 真球杆 1.45m，但手机竖屏视角里会甩到台外一大截，看着像根浮空的棍子。
+    // 按 0.62 缩短，既保留木杆的观感，又不至于把画面劈成两半。
+    cueGroup.scale.set(1.45, 1.45, 0.62);
     scene.add(cueGroup);
 
     /* ---------- 辅助线（虚线用实例化小方块绘制） ---------- */
@@ -617,6 +666,16 @@
     var ghostCue = new THREE.Mesh(new THREE.SphereGeometry(R, 24, 18), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5 }));
     ghostCue.visible = false;
     scene.add(ghostCue);
+
+    /* 选中目标球的锁定环（点击球后高亮，呼吸动画） */
+    var focusRing = new THREE.Mesh(
+      new THREE.RingGeometry(R * 1.42, R * 1.72, 40),
+      new THREE.MeshBasicMaterial({ color: 0x62e6ff, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide })
+    );
+    focusRing.rotation.x = -Math.PI / 2;
+    focusRing.visible = false;
+    scene.add(focusRing);
+    var focusOn = false, focusT = 0;
 
     /* ---------- 临时变量 ---------- */
     var _m4 = new THREE.Matrix4();
@@ -659,17 +718,26 @@
     }
 
     /* ---------------- 摄像机控制 ---------------- */
-    // 三种预设 + 自由视角；自由视角用球面坐标绕着台心转
+    // table：整桌视角（竖屏下长边竖着，「从开球这头看过去」）
+    // aim  ：过肩击球视角，从白球后方沿瞄准方向看
+    // top  ：垂直俯视
+    // free ：两指旋转的自由视角
+    var HEAD_AZIM = -Math.PI / 2;      // 相机在 -X 那头（开球端），长边朝屏幕里延伸
     var cam = {
-      mode: 'overview',      // overview | aim | top | free
-      pos: new THREE.Vector3(0, 1.9, 1.55),
+      mode: 'table',
+      pos: new THREE.Vector3(0, 1.9, 0),
       target: new THREE.Vector3(0, 0, 0),
-      desPos: new THREE.Vector3(0, 1.9, 1.55),
+      desPos: new THREE.Vector3(0, 1.9, 0),
       desTarget: new THREE.Vector3(0, 0, 0),
       dist: 3.05,
-      azim: 0,
-      elev: 0.86,
-      fov: 38
+      azim: HEAD_AZIM,
+      elev: 0.62,
+      fov: 42,
+      smooth: 7.0,
+      zoomMul: 1,
+      baseDist: 3.05,
+      fitElev: null,
+      fitAzim: null
     };
 
     function sphericalFrom(dist, azim, elev) {
@@ -693,7 +761,7 @@
       return pts;
     })();
 
-    // 在给定仰角/方位角下，二分出「球台刚好占满画面 92%」的距离
+    // 在给定仰角/方位角下，二分出「球台刚好占满画面」的距离
     var _fp = new THREE.Vector3();
     function fitFor(elev, azim) {
       var lo = 0.9, hi = 9.0, best = hi;
@@ -709,58 +777,98 @@
           if (Math.abs(_fp.x) > mx) mx = Math.abs(_fp.x);
           if (Math.abs(_fp.y) > my) my = Math.abs(_fp.y);
         }
-        if (mx > 0.92 || my > 0.90) lo = mid;      // 装不下 → 拉远
+        if (mx > 0.96 || my > 0.92) lo = mid;      // 装不下 → 拉远
         else { hi = mid; best = mid; }
       }
       return best;
     }
 
-    function setMode(mode, cueBall, dirX, dirZ) {
-      cam.mode = mode;
-      if (mode === 'overview') {
-        cam.azim = 0; cam.elev = 1.02; cam.fov = 40;
-        cam.dist = fitFor(cam.elev, cam.azim);
-      } else if (mode === 'top') {
-        cam.azim = 0; cam.elev = 1.562; cam.fov = 36;
-        cam.dist = fitFor(cam.elev, cam.azim);
-      } else if (mode === 'aim') {
-        cam.dist = 1.15; cam.elev = 0.42; cam.fov = 46;
-      } else if (mode === 'free') {
-        cam.dist = fitFor(cam.elev, cam.azim);
-      }
-      // 先落地 FOV 再算适配距离，否则 fitFor 用的是上一个模式的投影矩阵 → 画面被裁
+    // 竖屏靠得很近才装得下台面，必须放宽 FOV；横屏不需要这么夸张
+    function applyFov() {
+      var a = camera.aspect || 1;
+      cam.fov = a < 0.80 ? 64 : (a < 1.30 ? 52 : 44);
       camera.fov = cam.fov;
       camera.updateProjectionMatrix();
-      if (cam.mode !== 'aim') cam.dist = fitFor(cam.elev, cam.azim);
+    }
+    // 竖屏要抬高视角，台面在画面里才够「长」；横屏可以压低一点，更有临场感
+    function baseElev() {
+      var a = camera.aspect || 1;
+      return a < 0.80 ? 0.86 : 0.62;
+    }
+    // 竖屏时画面顶部大半是空的，把视线落点压低一点，台面整体往上挪，
+    // 中间那块死区就没了（横屏不需要）
+    function viewShiftY() {
+      var a = camera.aspect || 1;
+      return a < 0.80 ? -0.13 : 0.0;
+    }
+
+    // 距离按「当前方位」实时适配：颜色、比例都稳，同时不会在斜着看的时候把四角切掉。
+    // 方位变化超过 0.12rad 才重算一次，避免瞄球拖动时一推一拉地抖。
+    function angDiff(a, b) {
+      var d = a - b;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      return d;
+    }
+    function currentFit(azim) {
+      if (cam.fitElev === null || Math.abs(cam.fitElev - cam.elev) > 0.02 ||
+          cam.fitAzim === null || Math.abs(angDiff(cam.fitAzim, azim)) > 0.12) {
+        cam.fitAzim = azim;
+        cam.fitElev = cam.elev;
+        cam.baseDist = fitFor(cam.elev, azim);
+      }
+      return cam.baseDist;
+    }
+    function fitMul() {
+      var a = camera.aspect || 1;
+      if (cam.mode === 'top') return 1.02;
+      return a < 0.80 ? 0.96 : 0.98;     // 竖屏稍微收一点，保证近端库边和袋口都看得见
+    }
+
+    // 兼容旧调用：距离由适配算出，这里只作为倍率
+    function setAimDistance(d) {
+      cam.zoomMul = Math.max(0.6, Math.min(1.8, (d || 1.8) / 1.8));
+    }
+
+    function setMode(mode, cueBall, dirX, dirZ) {
+      cam.mode = mode;
+      if (mode === 'table') {
+        cam.azim = HEAD_AZIM; cam.elev = baseElev(); cam.smooth = 7.0;
+      } else if (mode === 'top') {
+        cam.azim = HEAD_AZIM; cam.elev = 1.50; cam.smooth = 7.0;
+      } else if (mode === 'aim') {
+        cam.elev = baseElev(); cam.smooth = 6.0;
+      } else if (mode === 'free') {
+        cam.smooth = 9.0;
+      }
+      // 先落地 FOV 再算适配距离，否则 fitFor 用的是上一个模式的投影矩阵 → 画面被裁
+      applyFov();
+      cam.fitElev = null; cam.fitAzim = null;
       updateDesired(cueBall, dirX, dirZ);
     }
 
     function updateDesired(cueBall, dirX, dirZ) {
-      if (cam.mode === 'overview') {
-        cam.desTarget.set(0, 0.02, 0);
-        cam.desPos.copy(sphericalFrom(cam.dist, cam.azim, cam.elev));
-      } else if (cam.mode === 'top') {
-        cam.desTarget.set(0, 0.02, 0);
-        cam.desPos.copy(sphericalFrom(cam.dist, cam.azim, cam.elev));
-        if (cam.desPos.z > 0) cam.desPos.z = 0.001;
-      } else if (cam.mode === 'aim' && cueBall) {
-        // 「过肩」视角：球杆后上方看过去。视线目标点会被夹在台面内，
-        // 否则朝台外瞄准时画面大半都是黑屋子。
+      var ty = 0.02 + viewShiftY();
+      if (cam.mode === 'aim') {
+        // 整桌可见 + 方位跟着瞄准方向走：
+        // 相机永远站在「出杆方向的反面」看整张台子，球就被「转到正前方」
         var ax = dirX || 1, az = dirZ || 0;
-        var back = cam.dist;
-        cam.desPos.set(
-          cueBall.x - ax * back,
-          R + 0.62,
-          cueBall.z - az * back
-        );
-        var tx = cueBall.x + ax * (back * 0.95);
-        var tz = cueBall.z + az * (back * 0.95);
-        tx = Math.max(-A + 0.12, Math.min(A - 0.12, tx));
-        tz = Math.max(-B + 0.12, Math.min(B - 0.12, tz));
-        cam.desTarget.set(tx, 0.02, tz);
-      } else if (cam.mode === 'free') {
-        cam.desTarget.set(0, 0.02, 0);
-        cam.desPos.copy(sphericalFrom(cam.dist, cam.azim, cam.elev));
+        var l = Math.hypot(ax, az) || 1;
+        ax /= l; az /= l;
+        cam.azim = Math.atan2(-ax, -az);
+      }
+      var d = currentFit(cam.azim) * fitMul() * (cam.zoomMul || 1);
+      cam.dist = d;
+
+      if (cam.mode === 'table' || cam.mode === 'top' || cam.mode === 'free') {
+        cam.desTarget.set(0, ty, 0);
+        cam.desPos.copy(sphericalFrom(d, cam.azim, cam.elev));
+        cam.desPos.y += ty;
+        if (cam.mode === 'top' && cam.desPos.z > 0) cam.desPos.z = 0.001;
+      } else if (cam.mode === 'aim') {
+        cam.desTarget.set(0, ty, 0);
+        cam.desPos.copy(sphericalFrom(d, cam.azim, cam.elev));
+        cam.desPos.y += ty;
       }
     }
 
@@ -768,27 +876,26 @@
       cam.mode = 'free';
       cam.azim -= dx * 0.006;
       cam.elev = Math.max(0.10, Math.min(1.552, cam.elev + dy * 0.005));
+      cam.fitElev = null; cam.fitAzim = null;
       updateDesired();
     }
 
     function zoom(f) {
-      cam.dist = Math.max(0.55, Math.min(4.2, cam.dist * f));
+      cam.zoomMul = Math.max(0.55, Math.min(2.4, (cam.zoomMul || 1) * f));
       updateDesired();
     }
 
     function resize(w, h) {
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      if (cam.mode === 'overview' || cam.mode === 'top' || cam.mode === 'free') {
-        cam.dist = fitFor(cam.elev, cam.azim);
-      }
+      applyFov();
+      cam.fitElev = null; cam.fitAzim = null;
       updateDesired();
     }
 
     function updateCamera(dt, cueBall, dirX, dirZ) {
       updateDesired(cueBall, dirX, dirZ);
-      var k = 1 - Math.exp(-7.0 * dt);
+      var k = 1 - Math.exp(-cam.smooth * dt);
       cam.pos.lerp(cam.desPos, Math.min(1, k));
       cam.target.lerp(cam.desTarget, Math.min(1, k));
       camera.position.copy(cam.pos);
@@ -797,12 +904,32 @@
         camera.fov = cam.fov;
         camera.updateProjectionMatrix();
       }
+      if (focusOn) {
+        focusT += dt;
+        var s = 1 + Math.sin(focusT * 4.6) * 0.10;
+        focusRing.scale.set(s, s, 1);
+        focusRing.material.opacity = 0.55 + 0.35 * (0.5 + 0.5 * Math.sin(focusT * 4.6));
+      }
     }
 
     /* ---------------- 对外接口 ---------------- */
     var api = {
       renderer: renderer, scene: scene, camera: camera, cam: cam,
       setMode: setMode, orbit: orbit, zoom: zoom, resize: resize, updateCamera: updateCamera,
+      setAimDistance: setAimDistance,
+
+      /* 点击选中的目标球高亮（呼吸锁定环） */
+      setFocusBall: function (x, z) {
+        if (x == null || x === undefined) {
+          focusOn = false; focusRing.visible = false; return;
+        }
+        if (!focusRing.visible || Math.abs(focusRing.position.x - x) > 1e-4 ||
+            Math.abs(focusRing.position.z - z) > 1e-4) focusT = 0;
+        focusRing.visible = true;
+        focusRing.position.set(x, 0.0034, z);
+        focusRing.scale.set(1, 1, 1);
+        focusOn = true;
+      },
 
       /* 球的位置/旋转同步 */
       syncBalls: function (balls, dt) {
